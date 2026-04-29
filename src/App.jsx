@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Routes, Route } from 'react-router-dom';
 import { AppProvider } from './store/useAppStore.jsx';
 import ModeSelect from './pages/ModeSelect';
 import CameraPage from './pages/Camera';
@@ -8,14 +8,14 @@ import Reports from './pages/Reports';
 export default function App() {
   return (
     <AppProvider>
-      <BrowserRouter>
+      <HashRouter>
         <Routes>
           <Route path="/" element={<ModeSelect />} />
           <Route path="/camera" element={<CameraPage />} />
           <Route path="/history" element={<History />} />
           <Route path="/reports" element={<Reports />} />
         </Routes>
-      </BrowserRouter>
+      </HashRouter>
     </AppProvider>
   );
 }
