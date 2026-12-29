@@ -335,29 +335,56 @@ export function updateContinuousCount(detections, frameHeight) {
   const MIDLINE = frameHeight / 2;
   const IOU_THRESHOLD = 0.25;
   const DISAPPEAR_FRAMES = 10;
+  // A person moving towards the camera shrinks/slides faster than IoU alone can
+  // follow (a 40px-tall box moving 30px per frame drops to ~0.14 overlap), which
+  // used to fragment the track and lose the crossing. Fall back to matching the
+  // nearest centroid within a distance proportional to the box size.
+  const MAX_CENTROID_DIST_FACTOR = 1.5;
 
   for (const t of continuousTracks) t.age++;
 
   for (const det of detections) {
     const cy = det.bbox[1] + det.bbox[3] / 2;
+    const cx = det.bbox[0] + det.bbox[2] / 2;
     let bestIou = 0;
     let bestTrack = null;
+    let bestDist = Infinity;
 
     for (const track of continuousTracks) {
       const iou = computeIou(det.bbox, track.bbox);
       if (iou > bestIou) { bestIou = iou; bestTrack = track; }
     }
 
-    if (bestIou >= IOU_THRESHOLD && bestTrack) {
-      const prevCy = bestTrack.bbox[1] + bestTrack.bbox[3] / 2;
-      if (!bestTrack.crossed) {
-        if (prevCy < MIDLINE && cy >= MIDLINE) { entryCount++; bestTrack.crossed = 'entry'; }
-        else if (prevCy >= MIDLINE && cy < MIDLINE) { exitCount++; bestTrack.crossed = 'exit'; }
+    // Centroid fallback for fast movers
+    if (bestIou < IOU_THRESHOLD) {
+      for (const track of continuousTracks) {
+        const tcx = track.bbox[0] + track.bbox[2] / 2;
+        const tcy = track.bbox[1] + track.bbox[3] / 2;
+        const dist = Math.hypot(cx - tcx, cy - tcy);
+        const scale = Math.min(det.bbox[2], det.bbox[3]) || 1;
+        if (dist <= scale * MAX_CENTROID_DIST_FACTOR && dist < bestDist) {
+          bestDist = dist;
+          bestTrack = track;
+        }
       }
+    }
+
+    if ((bestIou >= IOU_THRESHOLD || bestDist < Infinity) && bestTrack) {
+      const mid = MIDLINE;
+      const prevCy = bestTrack.prevCy ?? (bestTrack.bbox[1] + bestTrack.bbox[3] / 2);
+      // Count a crossing only when the person has moved to the other side of the
+      // midline since the last frame. `crossed` records the side they are now on,
+      // so the same person can be counted again if they turn around and re-cross.
+      if (prevCy < mid && cy >= mid && bestTrack.crossed !== 'entry') {
+        entryCount++; bestTrack.crossed = 'entry';
+      } else if (prevCy >= mid && cy < mid && bestTrack.crossed !== 'exit') {
+        exitCount++; bestTrack.crossed = 'exit';
+      }
+      bestTrack.prevCy = cy;
       bestTrack.bbox = det.bbox;
       bestTrack.age = 0;
     } else {
-      continuousTracks.push({ bbox: det.bbox, age: 0, crossed: null });
+      continuousTracks.push({ bbox: det.bbox, age: 0, crossed: null, prevCy: null });
     }
   }
 
